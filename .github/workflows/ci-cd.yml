@@ -1,0 +1,69 @@
+# Mi CI/CD para la Práctica Final de Electiva 2 (DevOps)
+# Cada vez que hago push a main: instala, prueba, sube la imagen a Docker Hub y publica en Render
+name: CI/CD Práctica Final
+
+on:
+  push:
+    branches:
+      - main
+  # Para poder correrlo también a mano desde la pestaña Actions
+  workflow_dispatch:
+
+jobs:
+
+  # Trabajo 1: instalar las dependencias y correr la prueba unitaria
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Correr la prueba unitaria
+        run: npm test
+
+  # Trabajo 2: construir la imagen y subirla a Docker Hub (solo si las pruebas pasaron)
+  docker:
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Entrar a Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Construir y subir la imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/nss-practica-final-devops:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/nss-practica-final-devops:${{ github.sha }}
+
+  # Trabajo 3: avisarle a Render que publique la versión nueva (solo si la imagen se subió)
+  desplegar:
+    needs: docker
+    runs-on: ubuntu-latest
+    env:
+      HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+    steps:
+      - name: Publicar en Render
+        if: env.HOOK != ''
+        run: curl -fsS -X POST "$HOOK"
+
+      - name: Aviso si todavía no está conectado Render
+        if: env.HOOK == ''
+        run: echo "Todavía no hay RENDER_DEPLOY_HOOK, así que no se publicó en Render"
